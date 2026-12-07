@@ -4,6 +4,7 @@ import { isEmailAllowed } from '@/lib/auth-constants';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
+  const oauthError = searchParams.get('error');
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const expectedState = request.cookies.get('gmail_oauth_state')?.value;
@@ -12,6 +13,12 @@ export async function GET(request: NextRequest) {
     /\/$/,
     ''
   );
+
+  if (oauthError) {
+    return NextResponse.redirect(
+      `${origin}/imports?error=${encodeURIComponent(oauthError)}`
+    );
+  }
 
   if (!code || !state || !expectedState || state !== expectedState) {
     return NextResponse.redirect(`${origin}/imports?error=invalid_oauth_state`);
@@ -47,7 +54,11 @@ export async function GET(request: NextRequest) {
 
   const tokenJson = await tokenRes.json();
   if (!tokenRes.ok || !tokenJson.access_token) {
-    return NextResponse.redirect(`${origin}/imports?error=token_exchange_failed`);
+    const errCode =
+      tokenJson?.error === 'redirect_uri_mismatch'
+        ? 'redirect_uri_mismatch'
+        : 'token_exchange_failed';
+    return NextResponse.redirect(`${origin}/imports?error=${errCode}`);
   }
 
   // Fetch connected Gmail email address
@@ -55,7 +66,13 @@ export async function GET(request: NextRequest) {
     headers: { Authorization: `Bearer ${tokenJson.access_token}` },
   });
   const profileJson = await profileRes.json();
-  const gmailEmail = (profileJson.email as string | undefined) || user.email || '';
+  const gmailEmail = ((profileJson.email as string | undefined) || user.email || '')
+    .trim()
+    .toLowerCase();
+
+  if (!isEmailAllowed(gmailEmail)) {
+    return NextResponse.redirect(`${origin}/imports?error=unauthorized_gmail`);
+  }
 
   const admin = createAdminClient();
   const { data: existing } = await admin
@@ -72,7 +89,7 @@ export async function GET(request: NextRequest) {
   }
 
   const expiresIn = Number(tokenJson.expires_in ?? 3500);
-  await admin.from('gmail_connections').upsert(
+  const { error: upsertErr } = await admin.from('gmail_connections').upsert(
     {
       user_id: user.id,
       gmail_email: gmailEmail,
@@ -83,6 +100,10 @@ export async function GET(request: NextRequest) {
     },
     { onConflict: 'user_id' }
   );
+
+  if (upsertErr) {
+    return NextResponse.redirect(`${origin}/imports?error=db_save_failed`);
+  }
 
   const response = NextResponse.redirect(`${origin}/imports?connected=1`);
   response.cookies.delete('gmail_oauth_state');

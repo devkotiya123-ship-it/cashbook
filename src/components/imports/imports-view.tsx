@@ -50,7 +50,31 @@ interface ImportsViewProps {
   categories: Category[];
   parties: Party[];
   settings: AppSettings;
+  oauthError?: string | null;
+  oauthConnected?: boolean;
+  isGmailOAuthConfigured?: boolean;
 }
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  missing_google_client_id:
+    'GOOGLE_CLIENT_ID is missing on the server. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel / .env.local and redeploy.',
+  missing_google_credentials:
+    'GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is missing on the server. Add both keys and redeploy.',
+  access_denied:
+    'Google access was denied. Make sure Gmail API is enabled, gmail.readonly scope is saved, and both Pawan & Dev emails are added under Google Auth Platform -> Audience -> Test users.',
+  redirect_uri_mismatch:
+    'Redirect URI mismatch. Add https://cashbook-flame.vercel.app/api/gmail/callback and http://localhost:3000/api/gmail/callback to Google Cloud OAuth Authorized redirect URIs.',
+  token_exchange_failed:
+    'Google OAuth token exchange failed. Check that GOOGLE_CLIENT_SECRET matches your Google Cloud Web client.',
+  missing_refresh_token:
+    'Google did not return a refresh token. Remove app access once in Google Account security and reconnect.',
+  unauthorized_gmail:
+    'Only pavankotiya142@gmail.com and devkotiya123@gmail.com are allowed to connect Gmail.',
+  invalid_oauth_state:
+    'OAuth session expired or mismatched. Make sure you start from https://cashbook-flame.vercel.app and try connecting again.',
+  db_save_failed:
+    'Connected with Google, but failed to save Gmail token to database.',
+};
 
 const SAMPLE_ALERTS = [
   {
@@ -350,11 +374,22 @@ export function ImportsView({
   categories,
   parties,
   settings,
+  oauthError = null,
+  oauthConnected = false,
+  isGmailOAuthConfigured = true,
 }: ImportsViewProps) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [syncErr, setSyncErr] = useState<string | null>(null);
+  const [syncMsg, setSyncMsg] = useState<string | null>(
+    oauthConnected
+      ? 'Gmail connected successfully! Tap "Sync Gmail Now" to scan bank & UPI alert emails.'
+      : null
+  );
+  const [syncErr, setSyncErr] = useState<string | null>(
+    oauthError
+      ? OAUTH_ERROR_MESSAGES[oauthError] ?? `Gmail OAuth error: ${oauthError}`
+      : null
+  );
 
   const [showTester, setShowTester] = useState(false);
   const [testFrom, setTestFrom] = useState(SAMPLE_ALERTS[0].from);
@@ -484,14 +519,23 @@ export function ImportsView({
           ) : (
             <>
               <p className="text-xs text-slate-600">
-                Not connected yet for {profile.email}. Connect your Gmail inbox to scan bank/UPI alerts automatically.
+                {isGmailOAuthConfigured
+                  ? `Not connected yet for ${profile.email}. Connect your Gmail inbox to scan bank/UPI alerts automatically.`
+                  : 'Server Gmail OAuth setup incomplete (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing).'}
               </p>
-              <Button asChild size="sm">
-                <a href="/api/gmail/connect">
+              {isGmailOAuthConfigured ? (
+                <Button asChild size="sm">
+                  <a href="/api/gmail/connect">
+                    <Link2 className="h-4 w-4" />
+                    Connect Gmail (Read-Only)
+                  </a>
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" disabled>
                   <Link2 className="h-4 w-4" />
-                  Connect Gmail (Read-Only)
-                </a>
-              </Button>
+                  Setup Pending
+                </Button>
+              )}
             </>
           )}
         </CardContent>
