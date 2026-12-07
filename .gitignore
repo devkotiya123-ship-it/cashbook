@@ -37,12 +37,9 @@ supabase/.temp/
 .supabase_db_pw.tmp
 
 # vercel
-.vercel
 .vercel/
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 
-.vercel
-.env*
