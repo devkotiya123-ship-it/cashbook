@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -56,6 +56,8 @@ export function CashbookView({
 }: CashbookViewProps) {
   const [parties, setParties] = useState<Party[]>(initialParties);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  const [visibleLimit, setVisibleLimit] = useState(80);
   const [showFilters, setShowFilters] = useState(Boolean(initialAccountId));
   const [datePreset, setDatePreset] = useState<'all' | 'today' | 'this_month' | 'custom'>('this_month');
   const [startDate, setStartDate] = useState('');
@@ -78,11 +80,11 @@ export function CashbookView({
     );
   }, [transactions, accounts, accountFilter]);
 
-  const todayIST = toISTDateKey(new Date());
-  const thisMonthIST = toISTMonthKey(new Date());
+  const [todayIST] = useState(() => toISTDateKey(new Date()));
+  const [thisMonthIST] = useState(() => toISTMonthKey(new Date()));
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
 
     return transactions.filter((tx) => {
       const txDateKey = toISTDateKey(tx.occurred_at);
@@ -126,7 +128,7 @@ export function CashbookView({
     });
   }, [
     transactions,
-    search,
+    deferredSearch,
     datePreset,
     todayIST,
     thisMonthIST,
@@ -167,17 +169,22 @@ export function CashbookView({
     };
   }, [filtered, accountFilter]);
 
-  // Group entries by IST Date
+  // Group visible entries by IST Date
+  const visibleEntries = useMemo(
+    () => filtered.slice(0, visibleLimit),
+    [filtered, visibleLimit]
+  );
+
   const grouped = useMemo(() => {
     const map = new Map<string, TransactionRecord[]>();
-    for (const tx of filtered) {
+    for (const tx of visibleEntries) {
       const key = toISTDateKey(tx.occurred_at);
       const list = map.get(key) ?? [];
       list.push(tx);
       map.set(key, list);
     }
     return Array.from(map.entries());
-  }, [filtered]);
+  }, [visibleEntries]);
 
   function openNewModal(txType: TransactionType) {
     setEditingTx(null);
@@ -601,6 +608,18 @@ export function CashbookView({
               </Card>
             </div>
           ))}
+
+          {filtered.length > visibleLimit && (
+            <div className="flex justify-center pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setVisibleLimit((n) => n + 80)}
+              >
+                Show more ({filtered.length - visibleLimit} remaining)
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

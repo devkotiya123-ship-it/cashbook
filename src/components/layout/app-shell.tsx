@@ -56,6 +56,17 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [pendingNav, setPendingNav] = useState<{ target: string; from: string } | null>(null);
+
+  const activePath =
+    pendingNav && pendingNav.from === pathname ? pendingNav.target : pathname;
+
+  function markNavigating(href: string) {
+    if (href !== pathname) {
+      setPendingNav({ target: href, from: pathname });
+    }
+    setMoreOpen(false);
+  }
 
   async function handleSignOut() {
     const supabase = createClient();
@@ -65,7 +76,7 @@ export function AppShell({
   }
 
   const isMoreActive = ['/cards', '/reports', '/imports', '/settings'].some(
-    (p) => pathname === p || pathname.startsWith(`${p}/`)
+    (p) => activePath === p || activePath.startsWith(`${p}/`)
   );
 
   const initials = profile.full_name.slice(0, 1).toUpperCase();
@@ -91,12 +102,14 @@ export function AppShell({
             const Icon = item.icon;
             const active =
               item.href === '/'
-                ? pathname === '/'
-                : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                ? activePath === '/'
+                : activePath === item.href || activePath.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false}
+                onClick={() => markNavigating(item.href)}
                 className={cn(
                   'flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
                   active
@@ -147,7 +160,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile Top Bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur md:hidden">
-          <Link href="/" className="flex min-w-0 items-center gap-2.5">
+          <Link href="/" prefetch={false} onClick={() => markNavigating('/')} className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
               <Wallet className="h-4 w-4" />
             </div>
@@ -162,6 +175,8 @@ export function AppShell({
           <div className="flex items-center gap-1.5">
             <Link
               href="/imports"
+              prefetch={false}
+              onClick={() => markNavigating('/imports')}
               className="relative rounded-xl p-2 text-slate-600 hover:bg-slate-100"
               aria-label="Pending email imports"
             >
@@ -174,6 +189,8 @@ export function AppShell({
             </Link>
             <Link
               href="/settings"
+              prefetch={false}
+              onClick={() => markNavigating('/settings')}
               className="rounded-xl p-2 text-slate-600 hover:bg-slate-100"
               aria-label="Settings"
             >
@@ -197,13 +214,14 @@ export function AppShell({
             const Icon = tab.icon;
             const active =
               tab.href === '/'
-                ? pathname === '/'
-                : pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+                ? activePath === '/'
+                : activePath === tab.href || activePath.startsWith(`${tab.href}/`);
             return (
               <Link
                 key={tab.href}
                 href={tab.href}
-                onClick={() => setMoreOpen(false)}
+                prefetch={false}
+                onClick={() => markNavigating(tab.href)}
                 className={cn(
                   'flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium',
                   active ? 'text-indigo-600 font-semibold' : 'text-slate-500'
@@ -272,12 +290,13 @@ export function AppShell({
                 { href: '/settings', label: 'Settings & Logs', icon: Settings },
               ].map((item) => {
                 const Icon = item.icon;
-                const active = pathname === item.href;
+                const active = activePath === item.href;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setMoreOpen(false)}
+                    prefetch={false}
+                    onClick={() => markNavigating(item.href)}
                     className={cn(
                       'flex items-center justify-between rounded-2xl border p-3.5 text-sm font-semibold',
                       active

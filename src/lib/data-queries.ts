@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import type {
   AccountBalance,
@@ -14,7 +15,17 @@ import type {
   TransactionRecord,
 } from '@/lib/types';
 
-export async function fetchCoreLookups() {
+export const fetchBookName = cache(async (): Promise<string> => {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from('app_settings')
+    .select('book_name')
+    .eq('id', 'default')
+    .maybeSingle();
+  return data?.book_name ?? 'Pawan & Dev CashBook';
+});
+
+export const fetchCoreLookups = cache(async () => {
   const supabase = await createClient();
 
   const [accountsRes, categoriesRes, partiesRes, settingsRes, membersRes] =
@@ -75,9 +86,9 @@ export async function fetchCoreLookups() {
     settings,
     members: (membersRes.data ?? []) as MemberProfile[],
   };
-}
+});
 
-export async function fetchTransactions(): Promise<TransactionRecord[]> {
+export const fetchTransactions = cache(async (): Promise<TransactionRecord[]> => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('transactions')
@@ -104,12 +115,12 @@ export async function fetchTransactions(): Promise<TransactionRecord[]> {
   }
 
   return (data ?? []) as unknown as TransactionRecord[];
-}
+});
 
-export async function fetchLoansAndEmis(): Promise<{
+export const fetchLoansAndEmis = cache(async (): Promise<{
   loans: LoanSummary[];
   emis: EmiRecord[];
-}> {
+}> => {
   const supabase = await createClient();
   const [loansRes, emisRes] = await Promise.all([
     supabase
@@ -135,18 +146,18 @@ export async function fetchLoansAndEmis(): Promise<{
     loans: (loansRes.data ?? []) as LoanSummary[],
     emis: (emisRes.data ?? []) as unknown as EmiRecord[],
   };
-}
+});
 
-export async function fetchCreditCards(): Promise<CreditCardSummary[]> {
+export const fetchCreditCards = cache(async (): Promise<CreditCardSummary[]> => {
   const supabase = await createClient();
   const { data } = await supabase
     .from('credit_card_summaries')
     .select('*')
     .order('card_name', { ascending: true });
   return (data ?? []) as CreditCardSummary[];
-}
+});
 
-export async function fetchPendingImportsCount(): Promise<number> {
+export const fetchPendingImportsCount = cache(async (): Promise<number> => {
   const supabase = await createClient();
   const { count } = await supabase
     .from('email_imports')
@@ -154,12 +165,12 @@ export async function fetchPendingImportsCount(): Promise<number> {
     .eq('status', 'pending')
     .is('deleted_at', null);
   return count ?? 0;
-}
+});
 
-export async function fetchEmailImports(): Promise<{
+export const fetchEmailImports = cache(async (): Promise<{
   imports: EmailImportRecord[];
   gmailConnections: GmailConnectionStatus[];
-}> {
+}> => {
   const supabase = await createClient();
   const [importsRes, connRes] = await Promise.all([
     supabase
@@ -175,9 +186,9 @@ export async function fetchEmailImports(): Promise<{
     imports: (importsRes.data ?? []) as EmailImportRecord[],
     gmailConnections: (connRes.data ?? []) as GmailConnectionStatus[],
   };
-}
+});
 
-export async function fetchActivityLogs(limit = 100): Promise<ActivityLog[]> {
+export const fetchActivityLogs = cache(async (limit = 100): Promise<ActivityLog[]> => {
   const supabase = await createClient();
   const { data } = await supabase
     .from('activity_logs')
@@ -185,4 +196,4 @@ export async function fetchActivityLogs(limit = 100): Promise<ActivityLog[]> {
     .order('created_at', { ascending: false })
     .limit(limit);
   return (data ?? []) as ActivityLog[];
-}
+});

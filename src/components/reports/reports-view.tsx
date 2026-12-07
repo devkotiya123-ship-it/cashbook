@@ -54,7 +54,7 @@ function formatMonthLabel(monthKey: string): string {
 }
 
 export function ReportsView({ transactions, members, settings }: ReportsViewProps) {
-  const [selectedMonth, setSelectedMonth] = useState(toISTMonthKey(new Date()));
+  const [selectedMonth, setSelectedMonth] = useState(() => toISTMonthKey(new Date()));
   const [scope, setScope] = useState<'month' | 'all'>('month');
 
   const scopedTransactions = useMemo(() => {
@@ -298,7 +298,7 @@ export function ReportsView({ transactions, members, settings }: ReportsViewProp
             ) : (
               <div className="space-y-4">
                 <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <PieChart>
                       <Pie
                         data={categoryBreakdown}

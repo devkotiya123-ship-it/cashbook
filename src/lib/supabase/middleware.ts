@@ -9,7 +9,6 @@ export async function updateSession(request: NextRequest) {
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
   const pathname = request.nextUrl.pathname;
 
   if (!supabaseUrl || !supabaseAnonKey) {
@@ -17,6 +16,24 @@ export async function updateSession(request: NextRequest) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = '/login';
       loginUrl.searchParams.set('setup', 'missing_env');
+      return NextResponse.redirect(loginUrl);
+    }
+    return supabaseResponse;
+  }
+
+  const isPublicPath = PUBLIC_PATHS.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`)
+  );
+
+  // Fast-path: if there is no Supabase auth cookie at all, avoid a network roundtrip
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') && c.name.includes('-auth-token'));
+
+  if (!hasAuthCookie) {
+    if (!isPublicPath) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/login';
       return NextResponse.redirect(loginUrl);
     }
     return supabaseResponse;
@@ -37,15 +54,12 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims() verifies JWT via cached JWKS / local WebCrypto when asymmetric,
+  // avoiding a remote Auth server hop on every route transition.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const email = claimsData?.claims?.email as string | undefined;
 
-  const isPublicPath = PUBLIC_PATHS.some(
-    (p) => pathname === p || pathname.startsWith(`${p}/`)
-  );
-
-  if (!user) {
+  if (!claimsData?.claims?.sub) {
     if (!isPublicPath) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = '/login';
@@ -55,7 +69,7 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Strictly block anyone except Pawan and Dev
-  if (!isEmailAllowed(user.email)) {
+  if (!isEmailAllowed(email)) {
     await supabase.auth.signOut();
     if (pathname !== '/unauthorized') {
       const unauthUrl = request.nextUrl.clone();
@@ -66,7 +80,6 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
-  // Redirect already-authenticated allowed members away from /login
   if (pathname === '/login') {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = '/';

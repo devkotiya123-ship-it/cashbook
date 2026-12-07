@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getAllowedMember, type AllowedMember } from '@/lib/auth-constants';
@@ -11,19 +12,30 @@ export interface AuthenticatedContext {
 }
 
 /**
- * Server-side auth + allowlist guard for Server Components and Server Actions.
+ * Request-scoped cached auth + allowlist guard so layout and page
+ * never duplicate Supabase Auth or profiles queries in the same render.
  */
-export async function requireAuthorizedMember(): Promise<AuthenticatedContext> {
+export const requireAuthorizedMember = cache(async (): Promise<AuthenticatedContext> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claimsData } = await supabase.auth.getClaims();
 
-  if (!user) {
-    redirect('/login');
+  let userId = claimsData?.claims?.sub as string | undefined;
+  let userEmail = claimsData?.claims?.email as string | undefined;
+  let metaAvatar: string | null = null;
+
+  if (!userId || !userEmail) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      redirect('/login');
+    }
+    userId = user.id;
+    userEmail = user.email;
+    metaAvatar = (user.user_metadata?.avatar_url as string | undefined) ?? null;
   }
 
-  const allowed = getAllowedMember(user.email);
+  const allowed = getAllowedMember(userEmail);
   if (!allowed) {
     await supabase.auth.signOut();
     redirect('/unauthorized');
@@ -32,16 +44,16 @@ export async function requireAuthorizedMember(): Promise<AuthenticatedContext> {
   const { data: profileRow } = await supabase
     .from('profiles')
     .select('id, email, full_name, phone, role, avatar_url, is_active')
-    .eq('id', user.id)
+    .eq('id', userId)
     .maybeSingle();
 
   const profile: MemberProfile = profileRow ?? {
-    id: user.id,
+    id: userId,
     email: allowed.email,
     full_name: allowed.name,
     phone: allowed.phone,
     role: 'admin',
-    avatar_url: (user.user_metadata?.avatar_url as string | undefined) ?? null,
+    avatar_url: metaAvatar,
     is_active: true,
   };
 
@@ -51,9 +63,9 @@ export async function requireAuthorizedMember(): Promise<AuthenticatedContext> {
   }
 
   return {
-    userId: user.id,
+    userId,
     email: allowed.email,
     member: allowed,
     profile,
   };
-}
+});
