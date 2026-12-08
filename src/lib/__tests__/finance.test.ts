@@ -15,7 +15,7 @@ import {
   generateLoanAmortizationSchedule,
 } from '@/lib/finance-math';
 import { parseBankAlertEmail } from '@/lib/email-parser';
-import { buildFinanceAudit } from '@/lib/finance-advisor';
+import { buildFinanceAudit, buildOfflineAdvisorAnswer } from '@/lib/finance-advisor';
 import type {
   AccountBalance,
   CreditCardSummary,
@@ -494,5 +494,24 @@ describe('Hindi Finance Advisor Audit Engine', () => {
     expect(report.healthScore).toBeGreaterThanOrEqual(90);
     expect(report.mistakes).toHaveLength(0);
     expect(report.strengthsHindi.length).toBeGreaterThan(0);
+  });
+
+  it('builds a helpful Hindi offline CA answer when live cloud models hit temporary 503 traffic', () => {
+    const report = buildFinanceAudit({
+      accounts: [],
+      transactions: [],
+      loans: [],
+      emis: [],
+      cards: [],
+      pendingImportsCount: 0,
+      todayKey: '2026-12-08',
+    });
+
+    const hindiAnswer = buildOfflineAdvisorAnswer(report, 'कौन सा लोन पहले बंद करूँ?', 'hindi');
+    expect(hindiAnswer).toContain('Health Score');
+    expect(hindiAnswer).toContain('एक्शन प्लान');
+
+    const hinglishAnswer = buildOfflineAdvisorAnswer(report, 'budget plan', 'hinglish');
+    expect(hinglishAnswer).toContain('CashBook numbers');
   });
 });

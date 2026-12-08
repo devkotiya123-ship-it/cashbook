@@ -110,6 +110,7 @@ export function AdvisorView({
           message: trimmed,
           language,
           previousInteractionId: interactionId ?? undefined,
+          history: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
         }),
       });
       const json = await res.json();

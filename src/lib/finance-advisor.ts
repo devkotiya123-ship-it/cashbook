@@ -560,3 +560,72 @@ export function formatAuditPromptContext(report: FinanceAuditReport): string {
 
   return lines.join('\n');
 }
+
+export function buildOfflineAdvisorAnswer(
+  report: FinanceAuditReport,
+  question: string,
+  language: 'hindi' | 'hinglish' = 'hindi'
+): string {
+  const s = report.snapshot;
+  const q = question.toLowerCase();
+  const lines: string[] = [];
+
+  if (language === 'hinglish') {
+    lines.push(
+      `*(Abhi Gemini AI cloud par temporary 503 high traffic hai, isliye aapke live CashBook numbers par aadharit instant CA analysis de raha hoon:)*\n`
+    );
+  } else {
+    lines.push(
+      `*(अभी Gemini AI सर्वर पर अस्थायी हाई-ट्रैफ़िक (503) है, इसलिए आपके लाइव CashBook डेटा के आधार पर तुरंत CA विश्लेषण प्रस्तुत है:)*\n`
+    );
+  }
+
+  lines.push(
+    `**वित्तीय स्थिति (Health Score: ${report.healthScore}/100 — ${report.gradeLabelHindi})**`
+  );
+  lines.push(
+    `• Net Worth: ${formatINR(s.netWorth)} | Liquid Cash + Bank/UPI: ${formatINR(s.totalAssets)} (Cash ${formatINR(s.cashInHand)}, Bank/UPI ${formatINR(s.bankAndUpi)})`
+  );
+
+  if (
+    q.includes('loan') ||
+    q.includes('लोन') ||
+    q.includes('emi') ||
+    q.includes('cibil') ||
+    q.includes('card') ||
+    q.includes('कार्ड') ||
+    q.includes('ब्याज')
+  ) {
+    if (s.totalCardOutstanding > 0) {
+      lines.push(
+        `\n**1. क्रेडिट कार्ड प्राथमिकता:** आपके कार्ड पर ${formatINR(s.totalCardOutstanding)} बकाया है (उपयोग ${s.overallCardUtilPct}%)। कार्ड का ब्याज 36%–42% सालाना होता है, इसलिए सबसे पहले इसे चुकाकर उपयोग 30% के नीचे लाएँ।`
+      );
+    }
+    if (s.loansRankedByInterest.length > 0) {
+      lines.push(`\n**2. लोन बंद करने का सही क्रम (Debt Avalanche — सबसे ज़्यादा ब्याज पहले):**`);
+      s.loansRankedByInterest.forEach((l, idx) => {
+        lines.push(
+          `${idx + 1}. **${l.loanName}** (${l.lender}) — ${l.interestRate}% ब्याज | बाकी: ${formatINR(l.remainingBalance)} | अब तक चुकता मूलधन: ${formatINR(l.principalPaid)} | EMI: ${formatINR(l.emiAmount)}/माह`
+        );
+      });
+    } else {
+      lines.push(`\n• अभी कोई एक्टिव लोन दर्ज नहीं है — यह बहुत अच्छी स्थिति है।`);
+    }
+  }
+
+  if (report.mistakes.length > 0) {
+    lines.push(`\n**मुख्य गलतियाँ व सुधार (जो अभी ठीक करनी चाहिए):**`);
+    report.mistakes.slice(0, 4).forEach((m, idx) => {
+      lines.push(`${idx + 1}. **${m.titleHindi}** → ${m.actionHindi}`);
+    });
+  } else {
+    lines.push(`\n• आपके डेटा में कोई बड़ी वित्तीय गलती (Overdue EMI या High Card Usage) नहीं मिली।`);
+  }
+
+  lines.push(`\n**अगला एक्शन प्लान:**`);
+  report.stepByStepPlanHindi.slice(0, 4).forEach((step) => {
+    lines.push(`• ${step}`);
+  });
+
+  return lines.join('\n');
+}

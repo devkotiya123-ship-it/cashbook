@@ -9,7 +9,13 @@ import {
   fetchPendingImportsCount,
   fetchTransactions,
 } from '@/lib/data-queries';
-import { buildFinanceAudit, formatAuditPromptContext } from '@/lib/finance-advisor';
+import {
+  buildFinanceAudit,
+  buildOfflineAdvisorAnswer,
+  formatAuditPromptContext,
+} from '@/lib/finance-advisor';
+
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
@@ -26,6 +32,7 @@ export async function POST(request: NextRequest) {
     message?: string;
     language?: 'hindi' | 'hinglish';
     previousInteractionId?: string;
+    history?: { role: 'user' | 'assistant'; text: string }[];
   } = {};
 
   try {
@@ -80,74 +87,119 @@ Rules:
    - Clear step-by-step action plan with exact ₹ INR figures (Indian number format like ₹1,65,728).
 3. Keep answers practical and tailored to Indian banking (CIBIL score, NACH, Sweep FD, 50-30-20 rule, emergency fund, loan part-prepayment).`;
 
-  const composedInput = `${snapshotContext}
+  const historyLines = Array.isArray(body.history)
+    ? body.history
+        .slice(-6)
+        .filter((h) => h && typeof h.text === 'string' && h.text.trim())
+        .map((h) => `${h.role === 'user' ? 'User' : 'Advisor'}: ${h.text.trim()}`)
+        .join('\n')
+    : '';
 
-USER (${member?.name ?? 'Member'}) QUESTION:
-${userQuestion}`;
+  const composedInput = [
+    snapshotContext,
+    historyLines ? `RECENT CONVERSATION:\n${historyLines}` : '',
+    `USER (${member?.name ?? 'Member'}) QUESTION:\n${userQuestion}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
-  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const;
+  type AdvisorAttempt =
+    | { kind: 'interaction'; model: string; timeoutMs: number; thinking?: 'medium' }
+    | { kind: 'generate'; model: string; timeoutMs: number; inlineSystem?: boolean };
 
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const runInteraction = (modelName: string, prevId?: string) =>
-      ai.interactions.create(
-        {
-          model: modelName,
-          system_instruction: systemInstruction,
-          input: composedInput,
-          ...(prevId ? { previous_interaction_id: prevId } : {}),
-          generation_config: {
-            thinking_level: 'medium',
-            max_output_tokens: 4096,
-          },
-        },
-        { maxRetries: 0, timeout: 25000 }
-      );
+  const attempts: AdvisorAttempt[] = [
+    { kind: 'interaction', model: 'gemini-4-hydrogen', timeoutMs: 6000, thinking: 'medium' },
+    { kind: 'generate', model: 'gemini-3.5-flash-lite', timeoutMs: 10000 },
+    { kind: 'generate', model: 'gemini-3.1-flash-lite', timeoutMs: 10000 },
+    { kind: 'interaction', model: 'gemini-3.5-flash-lite', timeoutMs: 12000, thinking: 'medium' },
+    { kind: 'generate', model: 'gemma-4-26b-a4b-it', timeoutMs: 12000, inlineSystem: true },
+  ];
 
-    let usedModel: string = candidateModels[0];
-    let interaction: Awaited<ReturnType<typeof runInteraction>> | null = null;
-    let lastErr: unknown = null;
+  const ai = new GoogleGenAI({ apiKey });
 
-    for (const modelName of candidateModels) {
-      const prevIdsToTry = body.previousInteractionId
-        ? [body.previousInteractionId, undefined]
-        : [undefined];
-      for (const prevId of prevIdsToTry) {
-        try {
-          interaction = await runInteraction(modelName, prevId);
-          usedModel = modelName;
-          break;
-        } catch (err) {
-          lastErr = err;
+  for (const step of attempts) {
+    try {
+      if (step.kind === 'interaction') {
+        const prevIds = body.previousInteractionId
+          ? [body.previousInteractionId, undefined]
+          : [undefined];
+
+        for (const prevId of prevIds) {
+          try {
+            const interaction = await ai.interactions.create(
+              {
+                model: step.model,
+                system_instruction: systemInstruction,
+                input: composedInput,
+                ...(prevId ? { previous_interaction_id: prevId } : {}),
+                generation_config: {
+                  ...(step.thinking ? { thinking_level: step.thinking } : {}),
+                  max_output_tokens: 4096,
+                },
+              },
+              { maxRetries: 0, timeout: step.timeoutMs }
+            );
+            const text = interaction.output_text?.trim();
+            if (text) {
+              return NextResponse.json({
+                ok: true,
+                reply: text,
+                interactionId: interaction.id ?? null,
+                model: step.model,
+                audit,
+              });
+            }
+          } catch (innerErr) {
+            const status = (innerErr as { status?: number })?.status;
+            if (status === 401 || status === 403) throw innerErr;
+          }
         }
+        continue;
       }
-      if (interaction) break;
+
+      const response = await ai.models.generateContent({
+        model: step.model,
+        contents: step.inlineSystem
+          ? `${systemInstruction}\n\n${composedInput}`
+          : composedInput,
+        config: {
+          ...(step.inlineSystem ? {} : { systemInstruction }),
+          maxOutputTokens: 4096,
+          httpOptions: { timeout: step.timeoutMs },
+          abortSignal: AbortSignal.timeout(step.timeoutMs),
+        },
+      });
+      const text = response.text?.trim();
+      if (text) {
+        return NextResponse.json({
+          ok: true,
+          reply: text,
+          interactionId: null,
+          model: step.model,
+          audit,
+        });
+      }
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'Gemini API key invalid ya unauthorized hai. Kripya valid key check karein.',
+            audit,
+          },
+          { status: 502 }
+        );
+      }
     }
-
-    if (!interaction) {
-      throw lastErr instanceof Error ? lastErr : new Error('All Gemini models failed.');
-    }
-
-    const reply =
-      interaction.output_text?.trim() ||
-      'माफ़ कीजिए, अभी AI उत्तर तैयार नहीं हो पाया। कृपया दोबारा प्रयास करें।';
-
-    return NextResponse.json({
-      ok: true,
-      reply,
-      interactionId: interaction.id ?? null,
-      model: usedModel,
-      audit,
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Gemini request failed.';
-    return NextResponse.json(
-      {
-        ok: false,
-        error: `AI Finance Guru temporarily unavailable: ${msg}`,
-        audit,
-      },
-      { status: 502 }
-    );
   }
+
+  return NextResponse.json({
+    ok: true,
+    reply: buildOfflineAdvisorAnswer(audit, userQuestion, body.language ?? 'hindi'),
+    interactionId: null,
+    model: 'cashbook-local-ca',
+    fallbackOffline: true,
+    audit,
+  });
 }
