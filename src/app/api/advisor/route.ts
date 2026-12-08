@@ -85,20 +85,48 @@ Rules:
 USER (${member?.name ?? 'Member'}) QUESTION:
 ${userQuestion}`;
 
+  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const;
+
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      system_instruction: systemInstruction,
-      input: composedInput,
-      ...(body.previousInteractionId
-        ? { previous_interaction_id: body.previousInteractionId }
-        : {}),
-      generation_config: {
-        thinking_level: 'medium',
-        max_output_tokens: 4096,
-      },
-    });
+    const runInteraction = (modelName: string, prevId?: string) =>
+      ai.interactions.create(
+        {
+          model: modelName,
+          system_instruction: systemInstruction,
+          input: composedInput,
+          ...(prevId ? { previous_interaction_id: prevId } : {}),
+          generation_config: {
+            thinking_level: 'medium',
+            max_output_tokens: 4096,
+          },
+        },
+        { maxRetries: 0, timeout: 25000 }
+      );
+
+    let usedModel: string = candidateModels[0];
+    let interaction: Awaited<ReturnType<typeof runInteraction>> | null = null;
+    let lastErr: unknown = null;
+
+    for (const modelName of candidateModels) {
+      const prevIdsToTry = body.previousInteractionId
+        ? [body.previousInteractionId, undefined]
+        : [undefined];
+      for (const prevId of prevIdsToTry) {
+        try {
+          interaction = await runInteraction(modelName, prevId);
+          usedModel = modelName;
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (interaction) break;
+    }
+
+    if (!interaction) {
+      throw lastErr instanceof Error ? lastErr : new Error('All Gemini models failed.');
+    }
 
     const reply =
       interaction.output_text?.trim() ||
@@ -108,7 +136,7 @@ ${userQuestion}`;
       ok: true,
       reply,
       interactionId: interaction.id ?? null,
-      model: 'gemini-4-hydrogen',
+      model: usedModel,
       audit,
     });
   } catch (err) {
