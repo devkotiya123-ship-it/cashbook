@@ -17,8 +17,10 @@ import { Input, Label, Select } from '@/components/ui/input';
 import {
   createCreditCardAction,
   payCreditCardBillAction,
+  softDeleteCreditCardAction,
   updateCreditCardMetadataAction,
 } from '@/lib/actions/cards';
+import { DeleteConfirmDialog } from '@/components/ui/delete-confirm-dialog';
 import {
   formatINR,
   formatISTDate,
@@ -31,6 +33,7 @@ import {
   CreditCard,
   Plus,
   Pencil,
+  Trash2,
   IndianRupee,
   ExternalLink,
   Calendar,
@@ -47,6 +50,8 @@ interface CardsViewProps {
 export function CardsView({ cards, accounts, settings }: CardsViewProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCardSummary | null>(null);
+  const [deletingCard, setDeletingCard] = useState<CreditCardSummary | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [payingCard, setPayingCard] = useState<CreditCardSummary | null>(null);
 
   // Add/Edit card state
@@ -103,6 +108,28 @@ export function CardsView({ cards, accounts, settings }: CardsViewProps) {
     setHolderName(card.holder_name ?? 'Shared');
     setError(null);
     setAddOpen(true);
+  }
+
+  function requestDeleteCard(card: CreditCardSummary) {
+    setDeleteError(null);
+    setDeletingCard(card);
+  }
+
+  async function handleConfirmDeleteCard() {
+    if (!deletingCard) return;
+    setDeleteError(null);
+    setSaving(true);
+    try {
+      const res = await softDeleteCreditCardAction(deletingCard.account_id);
+      if (!res.ok) {
+        setDeleteError(res.error);
+        return;
+      }
+      setDeletingCard(null);
+      setAddOpen(false);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function openPayBill(card: CreditCardSummary) {
@@ -270,7 +297,7 @@ export function CardsView({ cards, accounts, settings }: CardsViewProps) {
                       </p>
                       <h3 className="text-lg font-bold">{card.card_name}</h3>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <Badge className="border-white/20 bg-white/10 text-white">
                         {card.last4 ? `•••• ${card.last4}` : 'CARD'}
                       </Badge>
@@ -279,8 +306,18 @@ export function CardsView({ cards, accounts, settings }: CardsViewProps) {
                         onClick={() => openEdit(card)}
                         className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
                         aria-label={`Edit ${card.card_name}`}
+                        title="Edit card"
                       >
                         <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => requestDeleteCard(card)}
+                        className="rounded-lg p-1.5 text-white/80 hover:bg-rose-500/30 hover:text-rose-200"
+                        aria-label={`Delete ${card.card_name}`}
+                        title="Delete card"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -488,17 +525,49 @@ export function CardsView({ cards, accounts, settings }: CardsViewProps) {
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Saving...' : editingCard ? 'Save Card' : 'Add Card'}
-              </Button>
+            <div className="flex items-center justify-between gap-2 pt-2">
+              {editingCard ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="border-rose-200 text-rose-600 hover:bg-rose-50"
+                  disabled={saving}
+                  onClick={() => requestDeleteCard(editingCard)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete Card
+                </Button>
+              ) : (
+                <div />
+              )}
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? 'Saving...' : editingCard ? 'Save Card' : 'Add Card'}
+                </Button>
+              </div>
             </div>
           </form>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmDialog
+        open={Boolean(deletingCard)}
+        onOpenChange={(o) => !o && setDeletingCard(null)}
+        title="Delete Credit Card"
+        description="This soft-deletes the credit card and linked card account. Cards with active Cashbook transactions require deleting or clearing those entries first."
+        itemLabel={
+          deletingCard
+            ? `${deletingCard.card_name} (${deletingCard.issuer}) · Outstanding ${formatINR(deletingCard.outstanding)}`
+            : undefined
+        }
+        confirmWord="DELETE"
+        busy={saving}
+        error={deleteError}
+        onConfirm={handleConfirmDeleteCard}
+      />
 
       {/* Pay Card Bill Dialog */}
       <Dialog open={Boolean(payingCard)} onOpenChange={(o) => !o && setPayingCard(null)}>

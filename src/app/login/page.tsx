@@ -8,7 +8,8 @@ import { isEmailAllowed } from '@/lib/auth-constants';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
-import { ShieldCheck, Wallet, Mail, Lock, Sparkles, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Mail, Lock, Sparkles, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -95,9 +96,7 @@ export default function LoginPage() {
     <div className="flex min-h-dvh flex-col items-center justify-center bg-gradient-to-b from-indigo-50 via-slate-50 to-white px-4 py-8">
       <div className="w-full max-w-md space-y-5">
         <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/25">
-            <Wallet className="h-7 w-7" />
-          </div>
+          <BrandLogo size="lg" className="mb-3 shadow-lg shadow-indigo-600/25" />
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Kotiya Brothers CashBook
           </h1>

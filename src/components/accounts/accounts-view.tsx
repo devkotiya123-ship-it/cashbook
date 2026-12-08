@@ -20,6 +20,7 @@ import {
   updateAccountMetadataAction,
 } from '@/lib/actions/accounts';
 import { TransactionModal } from '@/components/cashbook/transaction-modal';
+import { DeleteConfirmDialog } from '@/components/ui/delete-confirm-dialog';
 import { formatINR } from '@/lib/format';
 import type {
   AccountBalance,
@@ -53,30 +54,35 @@ const GROUP_META: {
   type: AccountType;
   title: string;
   subtitle: string;
+  addLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   {
     type: 'cash',
-    title: 'Cash in Hand',
-    subtitle: 'Physical wallet & home cash',
+    title: 'Cash Accounts',
+    subtitle: 'Cash in hand, wallets, home & shop cash',
+    addLabel: 'Add Cash',
     icon: Banknote,
   },
   {
     type: 'bank',
     title: 'Bank Accounts',
     subtitle: 'Savings & joint bank accounts',
+    addLabel: 'Add Bank',
     icon: Building2,
   },
   {
     type: 'upi',
     title: 'UPI Wallets',
     subtitle: 'GPay, PhonePe, Paytm & UPI Lite',
+    addLabel: 'Add UPI',
     icon: Smartphone,
   },
   {
     type: 'credit_card',
     title: 'Credit Cards (Liabilities)',
     subtitle: 'Current card outstanding balances',
+    addLabel: 'Add Card',
     icon: CreditCard,
   },
 ];
@@ -89,6 +95,8 @@ export function AccountsView({
 }: AccountsViewProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<AccountBalance | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState<AccountBalance | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
 
   // Form states
@@ -120,10 +128,10 @@ export function AccountsView({
     .filter((a) => a.account_type === 'bank' || a.account_type === 'upi')
     .reduce((sum, a) => sum + Number(a.current_balance), 0);
 
-  function openAdd() {
+  function openAdd(defaultType: AccountType = 'bank') {
     setEditingAccount(null);
     setName('');
-    setAccountType('bank');
+    setAccountType(defaultType);
     setInstitution('');
     setLast4('');
     setOpeningBalance('0');
@@ -143,6 +151,28 @@ export function AccountsView({
     setLast4(acc.account_number_last4 ?? '');
     setError(null);
     setAddOpen(true);
+  }
+
+  function requestDelete(acc: AccountBalance) {
+    setDeleteError(null);
+    setDeletingAccount(acc);
+  }
+
+  async function handleConfirmDelete() {
+    if (!deletingAccount) return;
+    setDeleteError(null);
+    setSaving(true);
+    try {
+      const res = await softDeleteAccountAction(deletingAccount.id);
+      if (!res.ok) {
+        setDeleteError(res.error);
+        return;
+      }
+      setDeletingAccount(null);
+      setAddOpen(false);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -179,20 +209,7 @@ export function AccountsView({
     }
   }
 
-  async function handleDelete(acc: AccountBalance) {
-    setError(null);
-    setSaving(true);
-    try {
-      const res = await softDeleteAccountAction(acc.id);
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      setAddOpen(false);
-    } finally {
-      setSaving(false);
-    }
-  }
+  const activeFormType = editingAccount ? editingAccount.account_type : accountType;
 
   return (
     <div className="space-y-5">
@@ -206,12 +223,16 @@ export function AccountsView({
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setTransferOpen(true)}>
             <ArrowLeftRight className="h-4 w-4" />
             Transfer
           </Button>
-          <Button onClick={openAdd}>
+          <Button variant="outline" onClick={() => openAdd('cash')}>
+            <Plus className="h-4 w-4" />
+            Add Cash
+          </Button>
+          <Button onClick={() => openAdd('bank')}>
             <Plus className="h-4 w-4" />
             Add Account
           </Button>
@@ -233,7 +254,7 @@ export function AccountsView({
         <Card>
           <CardContent className="p-3.5 sm:p-4">
             <p className="text-[11px] font-semibold uppercase text-slate-500">
-              Cash in Hand
+              Total Cash
             </p>
             <p className="tabular-nums mt-1 text-lg font-bold text-emerald-700 sm:text-xl">
               {formatINR(cashBalance)}
@@ -277,15 +298,26 @@ export function AccountsView({
 
           return (
             <section key={group.type} className="space-y-2.5">
-              <div className="flex items-center justify-between px-1">
+              <div className="flex items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2">
                   <Icon className="h-4 w-4 text-indigo-600" />
                   <h2 className="text-sm font-bold text-slate-900">{group.title}</h2>
                   <Badge variant="secondary">{items.length}</Badge>
                 </div>
-                <span className="text-xs text-slate-500 hidden sm:inline">
-                  {group.subtitle}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="hidden text-xs text-slate-500 sm:inline">
+                    {group.subtitle}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => openAdd(group.type)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {group.addLabel}
+                  </Button>
+                </div>
               </div>
 
               {items.length === 0 ? (
@@ -295,12 +327,9 @@ export function AccountsView({
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => {
-                        openAdd();
-                        setAccountType(group.type);
-                      }}
+                      onClick={() => openAdd(group.type)}
                     >
-                      <Plus className="h-3.5 w-3.5" /> Add
+                      <Plus className="h-3.5 w-3.5" /> {group.addLabel}
                     </Button>
                   </CardContent>
                 </Card>
@@ -323,14 +352,26 @@ export function AccountsView({
                                   : ''}
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => openEdit(acc)}
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                              aria-label={`Edit ${acc.name}`}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openEdit(acc)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                aria-label={`Edit ${acc.name}`}
+                                title="Edit account"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => requestDelete(acc)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                aria-label={`Delete ${acc.name}`}
+                                title="Delete account"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="mt-4 flex items-baseline justify-between">
@@ -382,7 +423,7 @@ export function AccountsView({
             </DialogTitle>
             <DialogDescription>
               {editingAccount
-                ? 'Update display name or bank info. Balances are strictly computed from transactions.'
+                ? 'Update account name or label. Balances remain strictly computed from transactions.'
                 : 'Set an opening balance once; future balances update automatically from transactions.'}
             </DialogDescription>
           </DialogHeader>
@@ -396,7 +437,7 @@ export function AccountsView({
                   value={accountType}
                   onChange={(e) => setAccountType(e.target.value as AccountType)}
                 >
-                  <option value="cash">Cash in Hand</option>
+                  <option value="cash">Cash Account (Cash in Hand / Wallet / Locker)</option>
                   <option value="bank">Bank Account</option>
                   <option value="upi">UPI Wallet</option>
                   <option value="credit_card">Credit Card (Liability)</option>
@@ -409,33 +450,49 @@ export function AccountsView({
               <Input
                 id="acc-name"
                 required
-                placeholder="e.g. HDFC Joint Savings / GPay Pawan"
+                placeholder={
+                  activeFormType === 'cash'
+                    ? 'e.g. Pawan Cash Wallet, Home Locker, Shop Cash'
+                    : activeFormType === 'upi'
+                    ? 'e.g. GPay Pawan, PhonePe Dev'
+                    : 'e.g. HDFC Joint Savings'
+                }
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className={activeFormType === 'cash' ? 'space-y-1' : 'grid grid-cols-2 gap-3'}>
               <div className="space-y-1">
-                <Label htmlFor="acc-inst">Bank / App / Issuer</Label>
+                <Label htmlFor="acc-inst">
+                  {activeFormType === 'cash'
+                    ? 'Location / Label (Optional)'
+                    : 'Bank / App / Issuer'}
+                </Label>
                 <Input
                   id="acc-inst"
-                  placeholder="e.g. HDFC Bank, SBI"
+                  placeholder={
+                    activeFormType === 'cash'
+                      ? 'e.g. Pocket Wallet, Home Safe'
+                      : 'e.g. HDFC Bank, SBI'
+                  }
                   value={institution}
                   onChange={(e) => setInstitution(e.target.value)}
                 />
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="acc-last4">Last 4 Digits</Label>
-                <Input
-                  id="acc-last4"
-                  maxLength={4}
-                  inputMode="numeric"
-                  placeholder="1234"
-                  value={last4}
-                  onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                />
-              </div>
+              {activeFormType !== 'cash' && (
+                <div className="space-y-1">
+                  <Label htmlFor="acc-last4">Last 4 Digits</Label>
+                  <Input
+                    id="acc-last4"
+                    maxLength={4}
+                    inputMode="numeric"
+                    placeholder="1234"
+                    value={last4}
+                    onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  />
+                </div>
+              )}
             </div>
 
             {!editingAccount && (
@@ -519,7 +576,7 @@ export function AccountsView({
                   variant="outline"
                   className="border-rose-200 text-rose-600 hover:bg-rose-50"
                   disabled={saving}
-                  onClick={() => handleDelete(editingAccount)}
+                  onClick={() => requestDelete(editingAccount)}
                 >
                   <Trash2 className="h-4 w-4" />
                   Delete
@@ -540,6 +597,22 @@ export function AccountsView({
           </form>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmDialog
+        open={Boolean(deletingAccount)}
+        onOpenChange={(o) => !o && setDeletingAccount(null)}
+        title="Delete Account"
+        description="This soft-deletes the account from CashBook (accounts with active Cashbook transactions must have those entries deleted or moved first)."
+        itemLabel={
+          deletingAccount
+            ? `${deletingAccount.name} (${deletingAccount.account_type.replace('_', ' ').toUpperCase()}) · ${formatINR(deletingAccount.current_balance)}`
+            : undefined
+        }
+        confirmWord="DELETE"
+        busy={saving}
+        error={deleteError}
+        onConfirm={handleConfirmDelete}
+      />
 
       <TransactionModal
         open={transferOpen}

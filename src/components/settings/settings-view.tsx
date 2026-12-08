@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input, Label, Select } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { DeleteConfirmDialog } from '@/components/ui/delete-confirm-dialog';
 import {
   createCategoryAction,
   createPartyAction,
@@ -40,6 +41,8 @@ import {
   X,
   RotateCcw,
   AlertCircle,
+  Smartphone,
+  Share,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -71,6 +74,7 @@ export function SettingsView({
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editCatName, setEditCatName] = useState('');
   const [editCatType, setEditCatType] = useState<'cash_in' | 'cash_out' | 'both'>('cash_out');
+  const [deletingCat, setDeletingCat] = useState<Category | null>(null);
 
   // Party state
   const [partyName, setPartyName] = useState('');
@@ -79,6 +83,7 @@ export function SettingsView({
   const [editingPartyId, setEditingPartyId] = useState<string | null>(null);
   const [editPartyName, setEditPartyName] = useState('');
   const [editPartyPhone, setEditPartyPhone] = useState('');
+  const [deletingParty, setDeletingParty] = useState<Party | null>(null);
 
   // Entry fields & Book Settings
   const [bookName, setBookName] = useState(settings.book_name);
@@ -115,6 +120,19 @@ export function SettingsView({
     }
   }
 
+  async function handleConfirmDeleteCat() {
+    if (!deletingCat) return;
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await softDeleteCategoryAction(deletingCat.id);
+      if (!res.ok) setError(res.error);
+      else setDeletingCat(null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleAddParty(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -146,6 +164,19 @@ export function SettingsView({
       });
       if (!res.ok) setError(res.error);
       else setEditingPartyId(null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleConfirmDeleteParty() {
+    if (!deletingParty) return;
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await softDeletePartyAction(deletingParty.id);
+      if (!res.ok) setError(res.error);
+      else setDeletingParty(null);
     } finally {
       setSaving(false);
     }
@@ -341,7 +372,7 @@ export function SettingsView({
                           size="icon"
                           variant="ghost"
                           className="text-rose-600 hover:bg-rose-50"
-                          onClick={() => softDeleteCategoryAction(c.id)}
+                          onClick={() => setDeletingCat(c)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -455,7 +486,7 @@ export function SettingsView({
                             size="icon"
                             variant="ghost"
                             className="text-rose-600 hover:bg-rose-50"
-                            onClick={() => softDeletePartyAction(p.id)}
+                            onClick={() => setDeletingParty(p)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -472,48 +503,79 @@ export function SettingsView({
 
       {/* Members Tab */}
       {tab === 'members' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Authorized Members (Admin Only)</CardTitle>
-            <CardDescription>
-              Access is enforced by Supabase Auth triggers, Row Level Security, and Edge middleware. Only these two accounts are permitted.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {ALLOWED_MEMBERS.map((am) => {
-              const joined = members.find(
-                (m) => m.email.toLowerCase() === am.email.toLowerCase()
-              );
-              return (
-                <div
-                  key={am.email}
-                  className="flex items-center justify-between rounded-2xl border border-slate-200 p-4"
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold text-white"
-                      style={{ backgroundColor: am.avatarColor }}
-                    >
-                      {am.name[0]}
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Authorized Members (Admin Only)</CardTitle>
+              <CardDescription>
+                Access is enforced by Supabase Auth triggers, Row Level Security, and Edge middleware. Only these two accounts are permitted.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {ALLOWED_MEMBERS.map((am) => {
+                const joined = members.find(
+                  (m) => m.email.toLowerCase() === am.email.toLowerCase()
+                );
+                return (
+                  <div
+                    key={am.email}
+                    className="flex items-center justify-between rounded-2xl border border-slate-200 p-4"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold text-white"
+                        style={{ backgroundColor: am.avatarColor }}
+                      >
+                        {am.name[0]}
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">{am.name}</p>
+                        <p className="text-xs text-slate-500">
+                          {am.email} · {am.phone}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">{am.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {am.email} · {am.phone}
-                      </p>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="default">Admin</Badge>
+                      <Badge variant={joined ? 'success' : 'secondary'}>
+                        {joined ? 'Active' : 'Invited'}
+                      </Badge>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="default">Admin</Badge>
-                    <Badge variant={joined ? 'success' : 'secondary'}>
-                      {joined ? 'Active' : 'Invited'}
-                    </Badge>
-                  </div>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <Card className="border-indigo-200 bg-indigo-50/40">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Smartphone className="h-4 w-4 text-indigo-600" />
+                Add Home Screen Shortcut (iPhone &amp; Android)
+              </CardTitle>
+              <CardDescription>
+                Use CashBook like a native mobile app with its custom icon.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs text-slate-700">
+              <p className="flex items-center gap-1.5 font-semibold text-indigo-900">
+                <Share className="h-3.5 w-3.5" />
+                iPhone (iOS Safari):
+              </p>
+              <ol className="list-decimal space-y-1 pl-4">
+                <li>
+                  Open <strong>cashbook-flame.vercel.app</strong> in <strong>Safari browser</strong> (not Chrome/in-app browser).
+                </li>
+                <li>
+                  Tap the <strong>Share</strong> icon (square with upward arrow at bottom).
+                </li>
+                <li>
+                  Scroll down and tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.
+                </li>
+              </ol>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* Entry Fields Tab */}
@@ -655,6 +717,28 @@ export function SettingsView({
           </CardContent>
         </Card>
       )}
+
+      <DeleteConfirmDialog
+        open={Boolean(deletingCat)}
+        onOpenChange={(o) => !o && setDeletingCat(null)}
+        title="Delete Category"
+        description="Existing Cashbook transactions retain their label history, while this category is removed from new entry forms."
+        itemLabel={deletingCat ? `${deletingCat.name} (${deletingCat.type})` : undefined}
+        confirmWord="DELETE"
+        busy={saving}
+        onConfirm={handleConfirmDeleteCat}
+      />
+
+      <DeleteConfirmDialog
+        open={Boolean(deletingParty)}
+        onOpenChange={(o) => !o && setDeletingParty(null)}
+        title="Delete Party"
+        description="Removes this party/merchant from the selection list."
+        itemLabel={deletingParty ? `${deletingParty.name} (${deletingParty.party_type})` : undefined}
+        confirmWord="DELETE"
+        busy={saving}
+        onConfirm={handleConfirmDeleteParty}
+      />
     </div>
   );
 }

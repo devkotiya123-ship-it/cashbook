@@ -16,9 +16,20 @@ import {
   LogOut,
   Menu,
   X,
-  Wallet,
+  Sparkles,
+  Smartphone,
+  Share,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { BrandLogo } from '@/components/ui/brand-logo';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { MemberProfile } from '@/lib/types';
 
@@ -35,6 +46,7 @@ const NAV_ITEMS = [
   { href: '/accounts', label: 'Accounts', icon: Landmark },
   { href: '/loans', label: 'Loans & EMIs', icon: CalendarClock },
   { href: '/cards', label: 'Credit Cards', icon: CreditCard },
+  { href: '/advisor', label: 'AI Finance Guru', icon: Sparkles },
   { href: '/reports', label: 'Reports', icon: BarChart3 },
   { href: '/imports', label: 'Email Import', icon: MailCheck },
   { href: '/settings', label: 'Settings', icon: Settings },
@@ -56,6 +68,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ target: string; from: string } | null>(null);
 
   const activePath =
@@ -75,7 +88,7 @@ export function AppShell({
     router.refresh();
   }
 
-  const isMoreActive = ['/cards', '/reports', '/imports', '/settings'].some(
+  const isMoreActive = ['/cards', '/advisor', '/reports', '/imports', '/settings'].some(
     (p) => activePath === p || activePath.startsWith(`${p}/`)
   );
 
@@ -86,9 +99,7 @@ export function AppShell({
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-slate-200 md:bg-white">
         <div className="flex h-16 items-center gap-3 border-b border-slate-100 px-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
-            <Wallet className="h-5 w-5" />
-          </div>
+          <BrandLogo size="md" />
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-slate-900">{bookName}</p>
             <p className="text-[11px] font-medium text-slate-500">
@@ -118,7 +129,7 @@ export function AppShell({
                 )}
               >
                 <span className="flex items-center gap-3">
-                  <Icon className="h-4 w-4 shrink-0" />
+                  <Icon className={cn('h-4 w-4 shrink-0', item.href === '/advisor' && 'text-indigo-600')} />
                   {item.label}
                 </span>
                 {item.href === '/imports' && pendingImportsCount > 0 && (
@@ -161,9 +172,7 @@ export function AppShell({
         {/* Mobile Top Bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur md:hidden">
           <Link href="/" prefetch={false} onClick={() => markNavigating('/')} className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <Wallet className="h-4 w-4" />
-            </div>
+            <BrandLogo size="sm" />
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-slate-900">{bookName}</p>
               <p className="text-[10px] font-medium text-slate-500">
@@ -172,7 +181,17 @@ export function AppShell({
             </div>
           </Link>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
+            <Link
+              href="/advisor"
+              prefetch={false}
+              onClick={() => markNavigating('/advisor')}
+              className="rounded-xl p-2 text-indigo-600 hover:bg-indigo-50"
+              aria-label="AI Finance Guru"
+              title="AI Finance Guru"
+            >
+              <Sparkles className="h-5 w-5" />
+            </Link>
             <Link
               href="/imports"
               prefetch={false}
@@ -279,6 +298,7 @@ export function AppShell({
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               {[
+                { href: '/advisor', label: 'AI Finance Guru', icon: Sparkles },
                 { href: '/cards', label: 'Credit Cards', icon: CreditCard },
                 { href: '/reports', label: 'Reports & Export', icon: BarChart3 },
                 {
@@ -316,10 +336,72 @@ export function AppShell({
                   </Link>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setInstallHelpOpen(true);
+                }}
+                className="flex items-center gap-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-left text-sm font-semibold text-indigo-800"
+              >
+                <Smartphone className="h-4 w-4 text-indigo-600 shrink-0" />
+                iPhone Shortcut
+              </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* iPhone / Mobile Add to Home Screen Guide Dialog */}
+      <Dialog open={installHelpOpen} onOpenChange={setInstallHelpOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Smartphone className="h-5 w-5 text-indigo-600" />
+              iPhone Home Screen Shortcut Guide
+            </DialogTitle>
+            <DialogDescription>
+              Follow these exact steps in iPhone Safari to install CashBook on your Home Screen.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs text-slate-700">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+              <strong>Important:</strong> iPhone par <strong>Safari browser</strong> se open karein (WhatsApp/Instagram ke inside browser ya Chrome par aksar Add to Home Screen option nahi dikhta).
+            </div>
+
+            <ol className="list-decimal space-y-2 pl-4">
+              <li>
+                iPhone mein <strong>Safari</strong> kholein aur{' '}
+                <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">
+                  cashbook-flame.vercel.app
+                </code>{' '}
+                open karein.
+              </li>
+              <li>
+                Bottom bar mein{' '}
+                <span className="inline-flex items-center gap-1 font-semibold text-indigo-700">
+                  <Share className="h-3.5 w-3.5" /> Share button
+                </span>{' '}
+                (box with upward arrow) dabaein.
+              </li>
+              <li>
+                Neeche scroll karke <strong>&ldquo;Add to Home Screen&rdquo;</strong> tap karein.
+              </li>
+              <li>
+                Upar right corner mein <strong>Add</strong> dabate hi CashBook app icon ke saath Home Screen par aa jayega!
+              </li>
+            </ol>
+
+            <div className="flex justify-end pt-1">
+              <Button size="sm" onClick={() => setInstallHelpOpen(false)}>
+                Got it
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

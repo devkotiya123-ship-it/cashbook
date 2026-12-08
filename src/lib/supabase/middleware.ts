@@ -2,7 +2,17 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isEmailAllowed } from '@/lib/auth-constants';
 
-const PUBLIC_PATHS = ['/login', '/auth/callback', '/unauthorized'];
+const PUBLIC_PATHS = [
+  '/login',
+  '/auth/callback',
+  '/unauthorized',
+  '/manifest.webmanifest',
+  '/manifest.json',
+  '/apple-icon',
+  '/icon',
+  '/icons',
+  '/favicon.ico',
+];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });

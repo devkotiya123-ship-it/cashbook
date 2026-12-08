@@ -3,7 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { requireAuthorizedMember } from '@/lib/supabase/require-member';
-import { createAccountAction } from './accounts';
+import { createAccountAction, softDeleteAccountAction } from './accounts';
+
+export async function softDeleteCreditCardAction(accountId: string) {
+  return softDeleteAccountAction(accountId);
+}
 
 export async function createCreditCardAction(input: {
   card_name: string;

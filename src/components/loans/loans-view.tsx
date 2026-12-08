@@ -18,7 +18,9 @@ import {
   markEmiPaidAction,
   softDeleteLoanAction,
   unmarkEmiPaidAction,
+  updateLoanAction,
 } from '@/lib/actions/loans';
+import { DeleteConfirmDialog } from '@/components/ui/delete-confirm-dialog';
 import { calculateMonthlyEMI } from '@/lib/finance-math';
 import {
   formatINR,
@@ -37,6 +39,7 @@ import {
   Clock,
   AlertTriangle,
   Calculator,
+  Pencil,
   Trash2,
   RotateCcw,
   AlertCircle,
@@ -55,12 +58,15 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
     loans[0]?.id ?? null
   );
   const [addOpen, setAddOpen] = useState(false);
+  const [editingLoan, setEditingLoan] = useState<LoanSummary | null>(null);
+  const [deletingLoan, setDeletingLoan] = useState<LoanSummary | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [payingEmi, setPayingEmi] = useState<{
     emi: EmiRecord;
     loan: LoanSummary;
   } | null>(null);
 
-  // Add Loan Form
+  // Add/Edit Loan Form
   const [lender, setLender] = useState('');
   const [loanName, setLoanName] = useState('');
   const [principal, setPrincipal] = useState('');
@@ -75,6 +81,7 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
     accounts.find((a) => a.account_type === 'bank')?.id ?? accounts[0]?.id ?? ''
   );
   const [notes, setNotes] = useState('');
+  const [regenerateSchedule, setRegenerateSchedule] = useState(true);
 
   // Mark Paid Form
   const [payAccountId, setPayAccountId] = useState(
@@ -97,16 +104,23 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
     [loans]
   );
 
-  // Upcoming or overdue EMIs (within 15 days)
   const reminders = useMemo(() => {
     return emis
       .filter((e) => e.status === 'pending' && e.due_date <= in15DaysKey)
       .sort((a, b) => a.due_date.localeCompare(b.due_date));
   }, [emis, in15DaysKey]);
 
+  const totalOriginalPrincipal = loans.reduce(
+    (s, l) => s + Number(l.principal),
+    0
+  );
   const totalOutstanding = loans.reduce(
     (s, l) => s + Number(l.outstanding_balance),
     0
+  );
+  const totalPrincipalPaid = Math.max(
+    0,
+    Math.round((totalOriginalPrincipal - totalOutstanding) * 100) / 100
   );
   const monthlyEmiCommitment = loans
     .filter((l) => l.pending_emis > 0)
@@ -119,6 +133,48 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
     if (p > 0 && n > 0) {
       setEmiAmount(String(calculateMonthlyEMI(p, r, n)));
     }
+  }
+
+  function openAddLoan() {
+    setEditingLoan(null);
+    setError(null);
+    setLender('');
+    setLoanName('');
+    setPrincipal('');
+    setInterestRate('9.5');
+    setTenureMonths('24');
+    setEmiAmount('');
+    setEmiDate('5');
+    setStartDate(toISTDateKey(new Date()));
+    setPrePaidCount('0');
+    setOpeningOutstanding('');
+    setDefaultAccountId(
+      accounts.find((a) => a.account_type === 'bank')?.id ?? accounts[0]?.id ?? ''
+    );
+    setNotes('');
+    setRegenerateSchedule(true);
+    setAddOpen(true);
+  }
+
+  function openEditLoan(loan: LoanSummary) {
+    const loanEmis = emis.filter((e) => e.loan_id === loan.id);
+    const prePaid = loanEmis.filter((e) => e.is_preexisting).length;
+    setEditingLoan(loan);
+    setError(null);
+    setLender(loan.lender);
+    setLoanName(loan.loan_name);
+    setPrincipal(String(loan.principal));
+    setInterestRate(String(loan.interest_rate));
+    setTenureMonths(String(loan.tenure_months));
+    setEmiAmount(String(loan.emi_amount));
+    setEmiDate(String(loan.emi_date));
+    setStartDate(loan.start_date);
+    setPrePaidCount(String(prePaid));
+    setOpeningOutstanding(String(loan.opening_outstanding));
+    setDefaultAccountId(loan.default_account_id ?? '');
+    setNotes(loan.notes ?? '');
+    setRegenerateSchedule(true);
+    setAddOpen(true);
   }
 
   function openPayModal(emi: EmiRecord, loan: LoanSummary) {
@@ -135,7 +191,7 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
     setError(null);
   }
 
-  async function handleCreateLoan(e: React.FormEvent) {
+  async function handleSaveLoan(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSaving(true);
@@ -145,29 +201,54 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
       const n = Number(tenureMonths);
       const computedEmi = emiAmount ? Number(emiAmount) : calculateMonthlyEMI(p, r, n);
       const prePaid = Number(prePaidCount || 0);
+      const openOutVal =
+        openingOutstanding !== '' ? Number(openingOutstanding) : p;
 
-      const res = await createLoanAction({
-        lender,
-        loan_name: loanName,
-        principal: p,
-        interest_rate: r,
-        tenure_months: n,
-        emi_amount: computedEmi,
-        emi_date: Number(emiDate || 5),
-        start_date: startDate,
-        pre_paid_count: prePaid,
-        opening_outstanding:
-          prePaid > 0 && openingOutstanding ? Number(openingOutstanding) : p,
-        default_account_id: defaultAccountId || null,
-        notes,
-      });
+      if (editingLoan) {
+        const res = await updateLoanAction(editingLoan.id, {
+          lender,
+          loan_name: loanName,
+          principal: p,
+          interest_rate: r,
+          tenure_months: n,
+          emi_amount: computedEmi,
+          emi_date: Number(emiDate || 5),
+          start_date: startDate,
+          pre_paid_count: prePaid,
+          opening_outstanding: openOutVal,
+          default_account_id: defaultAccountId || null,
+          notes,
+          regenerate_schedule: regenerateSchedule,
+        });
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setAddOpen(false);
+        setExpandedLoanId(editingLoan.id);
+      } else {
+        const res = await createLoanAction({
+          lender,
+          loan_name: loanName,
+          principal: p,
+          interest_rate: r,
+          tenure_months: n,
+          emi_amount: computedEmi,
+          emi_date: Number(emiDate || 5),
+          start_date: startDate,
+          pre_paid_count: prePaid,
+          opening_outstanding: openOutVal,
+          default_account_id: defaultAccountId || null,
+          notes,
+        });
 
-      if (!res.ok) {
-        setError(res.error);
-        return;
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setAddOpen(false);
+        setExpandedLoanId(res.id);
       }
-      setAddOpen(false);
-      setExpandedLoanId(res.id);
     } finally {
       setSaving(false);
     }
@@ -205,10 +286,17 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
     }
   }
 
-  async function handleDeleteLoan(loanId: string) {
+  async function handleConfirmDeleteLoan() {
+    if (!deletingLoan) return;
+    setDeleteError(null);
     setSaving(true);
     try {
-      await softDeleteLoanAction(loanId);
+      const res = await softDeleteLoanAction(deletingLoan.id);
+      if (!res.ok) {
+        setDeleteError(res.error);
+        return;
+      }
+      setDeletingLoan(null);
     } finally {
       setSaving(false);
     }
@@ -224,22 +312,11 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
             Loans &amp; EMIs
           </h1>
           <p className="text-xs text-slate-500 sm:text-sm">
-            Marking an EMI paid automatically creates a Cash Out entry and updates balances
+            Track principal paid vs remaining balance; marking an EMI paid auto-creates a Cash Out entry
           </p>
         </div>
 
-        <Button
-          onClick={() => {
-            setError(null);
-            setLender('');
-            setLoanName('');
-            setPrincipal('');
-            setEmiAmount('');
-            setPrePaidCount('0');
-            setOpeningOutstanding('');
-            setAddOpen(true);
-          }}
-        >
+        <Button onClick={openAddLoan}>
           <Plus className="h-4 w-4" />
           Add Loan
         </Button>
@@ -250,10 +327,23 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
         <Card className="border-rose-200/70 bg-rose-50/40">
           <CardContent className="p-3.5 sm:p-4">
             <p className="text-[11px] font-semibold uppercase text-rose-700">
-              Loan Outstanding
+              Remaining Principal
             </p>
             <p className="tabular-nums mt-1 text-lg font-bold text-rose-700 sm:text-xl">
               {formatINR(totalOutstanding)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="border-emerald-200/70 bg-emerald-50/40">
+          <CardContent className="p-3.5 sm:p-4">
+            <p className="text-[11px] font-semibold uppercase text-emerald-700">
+              Principal Paid
+            </p>
+            <p className="tabular-nums mt-1 text-lg font-bold text-emerald-700 sm:text-xl">
+              {formatINR(totalPrincipalPaid)}
+            </p>
+            <p className="text-[10px] text-emerald-700/80">
+              of {formatINR(totalOriginalPrincipal)}
             </p>
           </CardContent>
         </Card>
@@ -267,16 +357,6 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
             </p>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="p-3.5 sm:p-4">
-            <p className="text-[11px] font-semibold uppercase text-slate-500">
-              Active Loans
-            </p>
-            <p className="tabular-nums mt-1 text-lg font-bold text-indigo-700 sm:text-xl">
-              {loans.filter((l) => l.pending_emis > 0).length} / {loans.length}
-            </p>
-          </CardContent>
-        </Card>
         <Card className="border-amber-200/70 bg-amber-50/50">
           <CardContent className="p-3.5 sm:p-4">
             <p className="text-[11px] font-semibold uppercase text-amber-800">
@@ -284,6 +364,9 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
             </p>
             <p className="tabular-nums mt-1 text-lg font-bold text-amber-800 sm:text-xl">
               {reminders.length}
+            </p>
+            <p className="text-[10px] text-amber-700">
+              {loans.filter((l) => l.pending_emis > 0).length} active loans
             </p>
           </CardContent>
         </Card>
@@ -357,10 +440,29 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
           {loans.map((loan) => {
             const loanEmis = emis.filter((e) => e.loan_id === loan.id);
             const isExpanded = expandedLoanId === loan.id;
-            const progressPct =
+
+            const principalNum = Number(loan.principal);
+            const remainingNum = Number(loan.outstanding_balance);
+            const principalPaid = Math.max(
+              0,
+              Math.round((principalNum - remainingNum) * 100) / 100
+            );
+            const principalPaidPct =
+              principalNum > 0
+                ? Math.min(100, Math.round((principalPaid / principalNum) * 100))
+                : 0;
+            const emiProgressPct =
               loan.total_emis > 0
                 ? Math.round((loan.paid_emis / loan.total_emis) * 100)
                 : 0;
+            const appPrincipalPaid = Math.max(
+              0,
+              Math.round((Number(loan.opening_outstanding) - remainingNum) * 100) / 100
+            );
+            const priorPrincipalPaid = Math.max(
+              0,
+              Math.round((principalNum - Number(loan.opening_outstanding)) * 100) / 100
+            );
 
             return (
               <Card key={loan.id} className="overflow-hidden">
@@ -375,19 +477,40 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
                         <Badge variant="default">{loan.interest_rate}% p.a.</Badge>
                       </div>
                       <p className="text-xs text-slate-500">
-                        Principal: {formatINR(loan.principal)} · EMI: {formatINR(loan.emi_amount)}/mo on {loan.emi_date}th · {loan.paid_emis}/{loan.total_emis} EMIs paid
+                        Total Principal: {formatINR(principalNum)} · EMI: {formatINR(loan.emi_amount)}/mo on {loan.emi_date}th · {loan.paid_emis}/{loan.total_emis} EMIs paid
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 sm:text-right">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                      <div className="mr-1 sm:text-right">
                         <p className="text-[11px] font-medium text-slate-400">
-                          Outstanding Principal
+                          Remaining Principal
                         </p>
                         <p className="tabular-nums text-lg font-bold text-rose-600">
-                          {formatINR(loan.outstanding_balance)}
+                          {formatINR(remainingNum)}
                         </p>
                       </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openEditLoan(loan)}
+                        title="Edit Loan"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeletingLoan(loan);
+                        }}
+                        title="Delete Loan"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
                       <Button
                         variant="outline"
                         size="sm"
@@ -397,14 +520,53 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
                       >
                         {isExpanded ? (
                           <>
-                            Hide Schedule <ChevronUp className="h-4 w-4" />
+                            Hide <ChevronUp className="h-4 w-4" />
                           </>
                         ) : (
                           <>
-                            EMI Schedule <ChevronDown className="h-4 w-4" />
+                            Schedule <ChevronDown className="h-4 w-4" />
                           </>
                         )}
                       </Button>
+                    </div>
+                  </div>
+
+                  {/* Principal Paid Breakdown */}
+                  <div className="mt-3.5 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-xs">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase text-slate-400">
+                        Principal Paid
+                      </p>
+                      <p className="tabular-nums font-bold text-emerald-700">
+                        {formatINR(principalPaid)}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {principalPaidPct}% of {formatINR(principalNum)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase text-slate-400">
+                        Remaining
+                      </p>
+                      <p className="tabular-nums font-bold text-rose-600">
+                        {formatINR(remainingNum)}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {loan.pending_emis} EMIs left
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase text-slate-400">
+                        EMI Paid (App)
+                      </p>
+                      <p className="tabular-nums font-bold text-slate-900">
+                        {formatINR(loan.total_paid_via_app)}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {priorPrincipalPaid > 0
+                          ? `Prior ${formatINR(priorPrincipalPaid)} + App ${formatINR(appPrincipalPaid)}`
+                          : `Principal ${formatINR(appPrincipalPaid)}`}
+                      </p>
                     </div>
                   </div>
 
@@ -412,12 +574,14 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
                   <div className="mt-3 space-y-1">
                     <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                       <div
-                        className="h-full rounded-full bg-indigo-600 transition-all"
-                        style={{ width: `${progressPct}%` }}
+                        className="h-full rounded-full bg-emerald-600 transition-all"
+                        style={{ width: `${principalPaidPct}%` }}
                       />
                     </div>
                     <div className="flex justify-between text-[11px] text-slate-500">
-                      <span>{progressPct}% completed</span>
+                      <span>
+                        {principalPaidPct}% principal paid · {emiProgressPct}% EMIs done
+                      </span>
                       {loan.next_emi_due_date ? (
                         <span>
                           Next EMI:{' '}
@@ -441,7 +605,10 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
                         size="sm"
                         className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                         disabled={saving}
-                        onClick={() => handleDeleteLoan(loan.id)}
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeletingLoan(loan);
+                        }}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Remove Loan
@@ -476,7 +643,7 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
                                   {emi.is_preexisting
                                     ? 'Pre-paid before tracking'
                                     : emi.status === 'paid'
-                                    ? `Paid via ${emi.paid_account?.name ?? 'Account'} by ${emi.payer?.full_name ?? 'Member'}`
+                                    ? `Paid via ${emi.paid_account?.name ?? 'Account'} by ${emi.payer?.full_name ?? 'Member'} (Principal ${formatINR(emi.principal_component)})`
                                     : `Principal ${formatINR(emi.principal_component)} + Interest ${formatINR(emi.interest_component)}`}
                                 </p>
                               </div>
@@ -520,17 +687,21 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
         </div>
       )}
 
-      {/* Add Loan Dialog */}
+      {/* Add / Edit Loan Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Loan &amp; Generate EMI Schedule</DialogTitle>
+            <DialogTitle>
+              {editingLoan ? 'Edit Loan & Schedule' : 'Add Loan & Generate EMI Schedule'}
+            </DialogTitle>
             <DialogDescription>
-              Creates reducing-balance amortization installments automatically.
+              {editingLoan
+                ? 'Update loan terms safely. Any EMIs already marked paid in Cashbook remain untouched.'
+                : 'Creates reducing-balance amortization installments automatically.'}
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreateLoan} className="space-y-3">
+          <form onSubmit={handleSaveLoan} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label htmlFor="loan-name">Loan Name</Label>
@@ -657,7 +828,7 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
 
             <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
               <div className="space-y-1">
-                <Label htmlFor="loan-prepaid">Already Paid EMIs</Label>
+                <Label htmlFor="loan-prepaid">Already Paid EMIs (Prior)</Label>
                 <Input
                   id="loan-prepaid"
                   type="number"
@@ -667,17 +838,32 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="loan-open-out">Current Balance (₹)</Label>
+                <Label htmlFor="loan-open-out">Opening Balance (₹)</Label>
                 <Input
                   id="loan-open-out"
                   type="number"
                   min="0"
-                  placeholder="If ongoing"
+                  step="0.01"
+                  placeholder="Equals principal if new"
                   value={openingOutstanding}
                   onChange={(e) => setOpeningOutstanding(e.target.value)}
                 />
               </div>
             </div>
+
+            {editingLoan && (
+              <label className="flex items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-xs text-indigo-900">
+                <input
+                  type="checkbox"
+                  checked={regenerateSchedule}
+                  onChange={(e) => setRegenerateSchedule(e.target.checked)}
+                  className="mt-0.5 accent-indigo-600"
+                />
+                <span>
+                  Regenerate pending EMI dates &amp; split using updated details (keeps all Cashbook-paid EMIs safe)
+                </span>
+              </label>
+            )}
 
             <div className="space-y-1">
               <Label htmlFor="loan-notes">Notes</Label>
@@ -702,12 +888,32 @@ export function LoansView({ loans, emis, accounts, settings }: LoansViewProps) {
                 Cancel
               </Button>
               <Button type="submit" disabled={saving}>
-                {saving ? 'Creating...' : 'Create Loan'}
+                {saving
+                  ? 'Saving...'
+                  : editingLoan
+                  ? 'Save Loan Changes'
+                  : 'Create Loan'}
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmDialog
+        open={Boolean(deletingLoan)}
+        onOpenChange={(o) => !o && setDeletingLoan(null)}
+        title="Delete Loan & EMI Schedule"
+        description="This soft-deletes the loan and its EMI schedule (existing paid EMI Cashbook entries remain in Cashbook unless deleted individually)."
+        itemLabel={
+          deletingLoan
+            ? `${deletingLoan.loan_name} (${deletingLoan.lender}) · Remaining ${formatINR(deletingLoan.outstanding_balance)}`
+            : undefined
+        }
+        confirmWord="DELETE"
+        busy={saving}
+        error={deleteError}
+        onConfirm={handleConfirmDeleteLoan}
+      />
 
       {/* Mark EMI Paid Dialog */}
       <Dialog open={Boolean(payingEmi)} onOpenChange={(o) => !o && setPayingEmi(null)}>

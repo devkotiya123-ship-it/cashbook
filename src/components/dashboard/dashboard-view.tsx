@@ -40,6 +40,7 @@ import {
   ArrowRight,
   TrendingUp,
   TrendingDown,
+  Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -277,6 +278,33 @@ export function DashboardView({
           Transfer
         </Button>
       </div>
+
+      {/* 1-Tap AI Finance Guru CTA */}
+      <Link href="/advisor" className="block group">
+        <Card className="border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-emerald-50 transition-all hover:border-indigo-300 hover:shadow-sm">
+          <CardContent className="flex items-center justify-between gap-3 p-3.5 sm:px-5 sm:py-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/25">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold text-slate-900">
+                    AI Finance Guru (हिंदी सलाहकार)
+                  </p>
+                  <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100 text-[10px]">
+                    Health Audit
+                  </Badge>
+                </div>
+                <p className="truncate text-xs text-slate-600">
+                  Loans, EMI, Credit Card और खर्च की गलतियाँ देखकर हिंदी में सलाह पाएं
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-indigo-600 transition-transform group-hover:translate-x-0.5" />
+          </CardContent>
+        </Card>
+      </Link>
 
       {/* Total In / Total Out & This Month Income vs Expense */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

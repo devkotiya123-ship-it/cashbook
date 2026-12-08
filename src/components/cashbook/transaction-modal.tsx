@@ -40,6 +40,7 @@ import {
   AlertCircle,
   UserCheck,
 } from 'lucide-react';
+import { DeleteConfirmDialog } from '@/components/ui/delete-confirm-dialog';
 import { cn } from '@/lib/utils';
 
 interface TransactionModalProps {
@@ -116,7 +117,8 @@ function TransactionModalContent({
       : toISTDateTimeLocalValue(new Date())
   );
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Inline quick-add party
@@ -198,13 +200,14 @@ function TransactionModalContent({
   async function handleSoftDelete() {
     if (!editingTransaction) return;
     setSaving(true);
-    setError(null);
+    setDeleteError(null);
     try {
       const res = await softDeleteTransactionAction(editingTransaction.id);
       if (!res.ok) {
-        setError(res.error);
+        setDeleteError(res.error);
         return;
       }
+      setDeleteOpen(false);
       onOpenChange(false);
     } finally {
       setSaving(false);
@@ -498,37 +501,18 @@ function TransactionModalContent({
 
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
             {editingTransaction ? (
-              confirmDelete ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    disabled={saving}
-                    onClick={handleSoftDelete}
-                  >
-                    Confirm Delete
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Delete Entry
-                </Button>
-              )
+              <Button
+                type="button"
+                variant="outline"
+                className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+                Delete Entry
+              </Button>
             ) : (
               <div />
             )}
@@ -567,6 +551,20 @@ function TransactionModalContent({
             </div>
           </div>
         </form>
+
+        {editingTransaction && (
+          <DeleteConfirmDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            title="Delete Cashbook Entry"
+            description="This will soft-delete the entry, recalculate balances, and record the deletion in Activity Log."
+            itemLabel={`${editingTransaction.type.replace('_', ' ').toUpperCase()} · ${formatINR(editingTransaction.amount)}${editingTransaction.note ? ` · ${editingTransaction.note}` : ''}`}
+            confirmWord="DELETE"
+            busy={saving}
+            error={deleteError}
+            onConfirm={handleSoftDelete}
+          />
+        )}
       </DialogContent>
   );
 }
